@@ -1,0 +1,1578 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Détourage IA Local — Copier & Coller Rapide</title>
+    <!-- Chargement de Tailwind CSS pour une interface moderne et réactive -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Police Inter pour une lisibilité optimale -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Icônes Lucide -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* Damier de transparence style éditeur photo professionnel */
+        .checkerboard {
+            background-color: #ffffff;
+            background-image:
+                linear-gradient(45deg, #e2e8f0 25%, transparent 25%),
+                linear-gradient(-45deg, #e2e8f0 25%, transparent 25%),
+                linear-gradient(45deg, transparent 75%, #e2e8f0 75%),
+                linear-gradient(-45deg, transparent 75%, #e2e8f0 75%);
+            background-size: 20px 20px;
+            background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+        }
+
+        .checkerboard-dark {
+            background-color: #1e293b;
+            background-image:
+                linear-gradient(45deg, #334155 25%, transparent 25%),
+                linear-gradient(-45deg, #334155 25%, transparent 25%),
+                linear-gradient(45deg, transparent 75%, #334155 75%),
+                linear-gradient(-45deg, transparent 75%, #334155 75%);
+            background-size: 20px 20px;
+            background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+        }
+
+        /* Curseur personnalisé du pinceau sur la zone de travail */
+        #brush-cursor {
+            pointer-events: none;
+            position: fixed;
+            border: 2px solid rgba(255, 255, 255, 0.95);
+            box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.85), inset 0 0 0 1px rgba(15, 23, 42, 0.4);
+            border-radius: 9999px;
+            transform: translate(-50%, -50%);
+            z-index: 60;
+            display: none;
+        }
+
+        /* Personnalisation discrète des barres de défilement */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #475569;
+            border-radius: 9999px;
+        }
+
+        /* Animation douce pour les notifications */
+        @keyframes slideUpFade {
+            from { opacity: 0; transform: translate(-50%, 12px); }
+            to { opacity: 1; transform: translate(-50%, 0); }
+        }
+        .toast-enter {
+            animation: slideUpFade 0.22s ease-out forwards;
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 font-sans h-screen w-screen overflow-hidden flex flex-col select-none">
+
+    <!-- Cercle d'aperçu du pinceau -->
+    <div id="brush-cursor"></div>
+
+    <!-- Surcouche globale de Glisser-Déposer (Drag & Drop) -->
+    <div id="drop-overlay" class="hidden fixed inset-0 z-50 bg-indigo-950/80 backdrop-blur-sm border-4 border-dashed border-indigo-400 m-3 rounded-2xl flex flex-col items-center justify-center pointer-events-none transition-all">
+        <div class="bg-slate-900/90 p-8 rounded-2xl shadow-2xl border border-indigo-500/40 flex flex-col items-center text-center">
+            <i data-lucide="image-plus" class="w-16 h-16 text-indigo-400 mb-4"></i>
+            <p class="text-2xl font-bold text-white">Relâchez l'image ici pour retirer son fond</p>
+            <p class="text-sm text-indigo-200 mt-2">Traitement 100 % local en pleine résolution</p>
+        </div>
+    </div>
+
+    <!-- Fenêtre modale de secours si le navigateur ou un aperçu restreint bloque l'écriture directe du presse-papiers -->
+    <div id="fallback-copy-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-lg w-full p-6 shadow-2xl">
+            <div class="flex items-center justify-between mb-4">
+                <h3 class="text-lg font-semibold text-white flex items-center gap-2">
+                    <i data-lucide="copy" class="w-5 h-5 text-indigo-400"></i>
+                    Copier l'image manuellement
+                </h3>
+                <button id="close-fallback-modal" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <p class="text-sm text-slate-300 mb-4">
+                Votre environnement actuel restreint l'accès automatique au presse-papiers. Faites simplement un <strong>clic droit &rarr; Copier l'image</strong> sur l'aperçu ci-dessous (sur GitHub Pages en HTTPS, le bouton direct fonctionne sans cette étape) :
+            </p>
+            <div class="checkerboard rounded-xl p-3 flex items-center justify-center max-h-72 overflow-hidden border border-slate-700">
+                <img id="fallback-copy-img" alt="Image détourée à copier" class="max-h-64 w-auto object-contain select-auto pointer-events-auto" />
+            </div>
+            <div class="mt-5 flex justify-end">
+                <button id="close-fallback-btn" class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white text-sm font-medium rounded-xl transition">
+                    Fermer
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Notification flottante (Toast) -->
+    <div id="toast-container" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 pointer-events-none flex flex-col items-center gap-2"></div>
+
+    <!-- ================= EN-TÊTE ================= -->
+    <header class="h-16 border-b border-slate-800/90 bg-slate-900/80 backdrop-blur-md px-5 flex items-center justify-between shrink-0 z-20">
+        <!-- Logo & Titre -->
+        <div class="flex items-center gap-3">
+            <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center shadow-lg shadow-indigo-500/20">
+                <i data-lucide="scissors" class="w-5 h-5 text-white"></i>
+            </div>
+            <div>
+                <div class="flex items-center gap-2">
+                    <h1 class="font-bold text-base tracking-tight text-white">PureCut <span class="text-indigo-400">IA</span></h1>
+                    <span class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700">100% Local & Privé</span>
+                </div>
+                <p class="text-xs text-slate-400 hidden sm:block">Collez (Ctrl+V), détourez et copiez (Ctrl+C) vers Word ou Google Docs</p>
+            </div>
+        </div>
+
+        <!-- État du moteur IA & Sélecteur de précision -->
+        <div class="flex items-center gap-3">
+            <!-- Sélecteur de précision du modèle -->
+            <div class="hidden md:flex items-center gap-2 bg-slate-800/80 border border-slate-700/80 rounded-xl px-3 py-1.5">
+                <i data-lucide="cpu" class="w-4 h-4 text-indigo-400"></i>
+                <label for="precision-select" class="text-xs text-slate-400">Modèle :</label>
+                <select id="precision-select" class="bg-transparent text-xs font-medium text-slate-200 focus:outline-none cursor-pointer">
+                    <option value="q8" class="bg-slate-900 text-slate-100" selected>Rapide & Léger (~45 Mo)</option>
+                    <option value="fp32" class="bg-slate-900 text-slate-100">Haute Précision (~175 Mo)</option>
+                </select>
+            </div>
+
+            <!-- Pastille d'état du modèle -->
+            <div id="ai-status-badge" class="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-800/90 border border-slate-700 text-xs font-medium text-slate-300">
+                <span id="ai-status-dot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+                <span id="ai-status-text">IA prête au chargement</span>
+            </div>
+
+            <!-- Bouton Nouvelle image (visible en mode éditeur) -->
+            <button id="header-new-btn" class="hidden items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-slate-200 transition">
+                <i data-lucide="folder-open" class="w-4 h-4 text-indigo-400"></i>
+                <span>Nouvelle photo</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Entrée fichier cachée -->
+    <input type="file" id="file-input" accept="image/png,image/jpeg,image/webp,image/bmp,image/gif" class="hidden" />
+
+    <!-- ================= CONTENU PRINCIPAL ================= -->
+    <main class="flex-1 relative overflow-hidden flex">
+
+        <!-- ÉCRAN 1 : ACCUEIL / IMPORTATION -->
+        <section id="welcome-screen" class="w-full h-full overflow-y-auto flex flex-col items-center justify-center p-6">
+            <div class="max-w-2xl w-full flex flex-col items-center text-center">
+                <!-- Badge astuce flux de travail -->
+                <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-indigo-500/10 border border-indigo-500/30 text-indigo-300 text-xs font-medium mb-6">
+                    <i data-lucide="zap" class="w-3.5 h-3.5"></i>
+                    <span>Astuce : Copiez n'importe quelle image ailleurs puis faites simplement <strong>Ctrl + V</strong> ici</span>
+                </div>
+
+                <h2 class="text-3xl sm:text-4xl font-bold tracking-tight text-white mb-3">
+                    Retirez le fond de vos photos instantanément
+                </h2>
+                <p class="text-slate-400 text-sm sm:text-base max-w-xl mb-8">
+                    Vos photos ne quittent jamais votre ordinateur. Conserve la pleine résolution d'origine et permet de copier l'image détourée directement dans votre traitement de texte.
+                </p>
+
+                <!-- Zone de dépôt et boutons d'entrée -->
+                <div id="welcome-dropzone" class="w-full bg-slate-900/70 hover:bg-slate-900/95 border-2 border-dashed border-slate-700 hover:border-indigo-500/70 rounded-2xl p-8 sm:p-10 transition-all duration-200 shadow-xl">
+                    <div class="flex flex-col items-center">
+                        <div class="w-16 h-16 rounded-2xl bg-slate-800 border border-slate-700 flex items-center justify-center mb-5 shadow-inner">
+                            <i data-lucide="clipboard-paste" class="w-8 h-8 text-indigo-400"></i>
+                        </div>
+
+                        <!-- Actions principales d'entrée -->
+                        <div class="flex flex-wrap items-center justify-center gap-3 w-full">
+                            <button id="paste-welcome-btn" class="flex items-center gap-2.5 px-6 py-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-700 text-white font-semibold text-sm shadow-lg shadow-indigo-600/25 transition cursor-pointer">
+                                <i data-lucide="clipboard" class="w-4 h-4"></i>
+                                <span>Coller une image</span>
+                                <kbd class="ml-1 px-2 py-0.5 text-[11px] font-mono bg-indigo-700/80 text-indigo-100 rounded-md border border-indigo-400/30">Ctrl+V</kbd>
+                            </button>
+
+                            <button id="browse-welcome-btn" class="flex items-center gap-2.5 px-5 py-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 font-medium text-sm border border-slate-700 transition cursor-pointer">
+                                <i data-lucide="upload" class="w-4 h-4 text-slate-300"></i>
+                                <span>Choisir un fichier…</span>
+                            </button>
+                        </div>
+
+                        <p class="text-xs text-slate-400 mt-5">
+                            Ou glissez-déposez un fichier image n'importe où sur cette page (JPG, PNG, WebP)
+                        </p>
+                    </div>
+                </div>
+
+                <!-- Exemples rapides générés localement pour tester en 1 clic -->
+                <div class="mt-7 flex flex-wrap items-center justify-center gap-3 text-xs text-slate-400">
+                    <span>Pas d'image sous la main ? Tester avec :</span>
+                    <button id="demo-mug-btn" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 hover:border-slate-700 text-slate-300 transition">
+                        <span>☕ Objet sur table</span>
+                    </button>
+                    <button id="demo-portrait-btn" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 hover:border-slate-700 text-slate-300 transition">
+                        <span>🧑 Silhouette studio</span>
+                    </button>
+                </div>
+
+                <!-- Rappel des raccourcis clavier -->
+                <div class="mt-10 grid grid-cols-1 sm:grid-cols-3 gap-3 w-full text-left">
+                    <div class="bg-slate-900/50 border border-slate-800/80 rounded-xl p-3.5 flex items-start gap-3">
+                        <div class="p-2 rounded-lg bg-slate-800 text-indigo-400 shrink-0">
+                            <i data-lucide="clipboard-check" class="w-4 h-4"></i>
+                        </div>
+                        <div>
+                            <p class="text-xs font-semibold text-slate-200">Copier-Coller direct</p>
+                            <p class="text-[11px] text-slate-400 mt-0.5">Collez dans Word, LibreOffice ou Docs avec <code class="text-slate-300">Ctrl+C</code> sans télécharger.</p>
+                        </div>
+                    </div>
+                    <div class="bg-slate-900/50 border border-slate-800/80 rounded-xl p-3.5 flex items-start gap-3">
+                        <div class="p-2 rounded-lg bg-slate-800 text-emerald-400 shrink-0">
+                            <i data-lucide="maximize-2" class="w-4 h-4"></i>
+                        </div>
+                        <div>
+                            <p class="text-xs font-semibold text-slate-200">Pleine résolution</p>
+                            <p class="text-[11px] text-slate-400 mt-0.5">Aucune limite de taille ni filigrane : vos photos gardent leur qualité exacte.</p>
+                        </div>
+                    </div>
+                    <div class="bg-slate-900/50 border border-slate-800/80 rounded-xl p-3.5 flex items-start gap-3">
+                        <div class="p-2 rounded-lg bg-slate-800 text-amber-400 shrink-0">
+                            <i data-lucide="paintbrush" class="w-4 h-4"></i>
+                        </div>
+                        <div>
+                            <p class="text-xs font-semibold text-slate-200">Pinceau de retouche</p>
+                            <p class="text-[11px] text-slate-400 mt-0.5">Gommez ou restaurez finement un détail si une zone complexe résiste.</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ÉCRAN 2 : STUDIO D'ÉDITION & EXPORT RAPIDE -->
+        <section id="workspace-screen" class="hidden w-full h-full flex flex-col lg:flex-row overflow-hidden">
+
+            <!-- ZONE GAUCHE / CENTRALE : CANEVAS INTERACTIF -->
+            <div class="flex-1 relative flex flex-col bg-slate-950 overflow-hidden">
+
+                <!-- Barre supérieure flottante (Zoom, Dimensions, Avant/Après) -->
+                <div class="absolute top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+                    <!-- Info dimensions de l'image -->
+                    <div class="pointer-events-auto flex items-center gap-2 bg-slate-900/90 backdrop-blur-md border border-slate-800 px-3 py-1.5 rounded-xl shadow-lg text-xs text-slate-300">
+                        <i data-lucide="image" class="w-3.5 h-3.5 text-indigo-400"></i>
+                        <span id="image-dimensions-label">— × — px</span>
+                        <span class="text-slate-600">•</span>
+                        <span class="text-slate-400 hidden sm:inline">Ctrl+V pour remplacer</span>
+                    </div>
+
+                    <!-- Contrôles de Zoom & Avant/Après -->
+                    <div class="pointer-events-auto flex items-center gap-1.5 bg-slate-900/90 backdrop-blur-md border border-slate-800 p-1 rounded-xl shadow-lg">
+                        <button id="zoom-out-btn" title="Zoom arrière" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-300 transition">
+                            <i data-lucide="zoom-out" class="w-4 h-4"></i>
+                        </button>
+                        <span id="zoom-level-label" class="text-xs font-mono text-slate-300 min-w-[48px] text-center">100%</span>
+                        <button id="zoom-in-btn" title="Zoom avant" class="p-1.5 rounded-lg hover:bg-slate-800 text-slate-300 transition">
+                            <i data-lucide="zoom-in" class="w-4 h-4"></i>
+                        </button>
+                        <button id="zoom-fit-btn" title="Ajuster à l'écran" class="px-2 py-1 rounded-lg hover:bg-slate-800 text-xs text-slate-300 transition">
+                            Ajuster
+                        </button>
+                        <div class="w-px h-4 bg-slate-700 mx-1"></div>
+                        <button id="compare-btn" title="Maintenir enfoncé pour voir la photo originale" class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 active:bg-indigo-600 text-xs font-medium text-slate-200 transition select-none">
+                            <i data-lucide="eye" class="w-3.5 h-3.5"></i>
+                            <span>Original</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Conteneur du Viewport (Pan & Zoom) -->
+                <div id="canvas-viewport" class="flex-1 relative overflow-hidden flex items-center justify-center cursor-grab">
+                    <!-- Conteneur transformé (translation + échelle) -->
+                    <div id="canvas-stage" class="relative shadow-2xl rounded-sm checkerboard origin-center will-change-transform">
+                        <canvas id="display-canvas" class="block"></canvas>
+                    </div>
+
+                    <!-- Surcouche de chargement / progression IA -->
+                    <div id="processing-overlay" class="hidden absolute inset-0 z-30 bg-slate-950/75 backdrop-blur-sm flex flex-col items-center justify-center p-6">
+                        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 max-w-md w-full shadow-2xl text-center">
+                            <div class="w-12 h-12 rounded-2xl bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center mx-auto mb-4">
+                                <div class="w-6 h-6 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin"></div>
+                            </div>
+                            <h3 id="processing-title" class="text-base font-semibold text-white">Détourage automatique en cours…</h3>
+                            <p id="processing-subtitle" class="text-xs text-slate-400 mt-1.5">Analyse des contours du sujet en local</p>
+
+                            <!-- Barre de progression du téléchargement du modèle IA (1ère fois) -->
+                            <div id="model-progress-wrap" class="hidden mt-4">
+                                <div class="flex justify-between text-[11px] text-slate-400 mb-1.5">
+                                    <span id="model-progress-file">Téléchargement du modèle IA…</span>
+                                    <span id="model-progress-pct">0%</span>
+                                </div>
+                                <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+                                    <div id="model-progress-bar" class="h-full bg-gradient-to-r from-indigo-500 to-violet-500 transition-all duration-150" style="width: 0%"></div>
+                                </div>
+                                <p class="text-[11px] text-slate-500 mt-2">
+                                    Téléchargé une seule fois puis conservé dans le cache du navigateur.
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Barre d'astuces raccourcis en bas du canevas -->
+                <div class="h-8 border-t border-slate-900 bg-slate-950/90 px-4 flex items-center justify-center gap-4 text-[11px] text-slate-500 shrink-0">
+                    <span><strong class="text-slate-400">Ctrl+V</strong> Coller nouvelle photo</span>
+                    <span>•</span>
+                    <span><strong class="text-slate-400">Ctrl+C</strong> Copier l'image détourée</span>
+                    <span class="hidden sm:inline">•</span>
+                    <span class="hidden sm:inline"><strong class="text-slate-400">Molette</strong> Zoomer</span>
+                    <span class="hidden md:inline">•</span>
+                    <span class="hidden md:inline"><strong class="text-slate-400">Espace + Glisser</strong> Déplacer la vue</span>
+                    <span class="hidden md:inline">•</span>
+                    <span class="hidden md:inline"><strong class="text-slate-400">Ctrl+Z</strong> Annuler retouche</span>
+                </div>
+            </div>
+
+            <!-- PANNEAU DROIT : COPIER-COLLER, FOND & PINCEAU -->
+            <aside class="w-full lg:w-80 xl:w-96 border-t lg:border-t-0 lg:border-l border-slate-800 bg-slate-900/95 flex flex-col justify-between overflow-y-auto shrink-0 z-20">
+
+                <div class="p-5 space-y-6">
+
+                    <!-- BLOC 1 : EXPORTATION RAPIDE (PRIORITÉ COPIER-COLLER) -->
+                    <div class="space-y-2.5">
+                        <div class="flex items-center justify-between">
+                            <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400">1. Récupérer l'image</h3>
+                            <span class="text-[11px] text-emerald-400 font-medium">Pleine qualité PNG</span>
+                        </div>
+
+                        <!-- Bouton Principal : COPIER DANS LE PRESSE-PAPIERS -->
+                        <button id="copy-result-btn" class="w-full py-3.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-700 disabled:opacity-50 disabled:pointer-events-none text-white font-semibold text-sm shadow-lg shadow-indigo-600/25 flex items-center justify-center gap-2.5 transition cursor-pointer">
+                            <i data-lucide="copy" class="w-4 h-4"></i>
+                            <span id="copy-result-label">Copier l'image détourée</span>
+                            <kbd class="px-1.5 py-0.5 text-[11px] font-mono bg-indigo-700/90 text-indigo-100 rounded border border-indigo-400/30">Ctrl+C</kbd>
+                        </button>
+                        <p class="text-[11px] text-slate-400 text-center leading-relaxed">
+                            Prête à coller directement avec <strong>Ctrl+V</strong> dans Word, Google Docs, LibreOffice ou PowerPoint.
+                        </p>
+
+                        <!-- Actions secondaires : Télécharger PNG ou Coller une autre image -->
+                        <div class="grid grid-cols-2 gap-2 pt-1">
+                            <button id="download-result-btn" class="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-200 font-medium text-xs border border-slate-700 flex items-center justify-center gap-2 transition cursor-pointer">
+                                <i data-lucide="download" class="w-3.5 h-3.5 text-slate-300"></i>
+                                <span>Télécharger PNG</span>
+                            </button>
+                            <button id="paste-another-btn" class="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium text-xs border border-slate-700 flex items-center justify-center gap-2 transition cursor-pointer" title="Coller une nouvelle image depuis le presse-papiers">
+                                <i data-lucide="clipboard-paste" class="w-3.5 h-3.5 text-indigo-400"></i>
+                                <span>Coller suivante</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <hr class="border-slate-800" />
+
+                    <!-- BLOC 2 : COULEUR D'ARRIÈRE-PLAN -->
+                    <div class="space-y-3">
+                        <div class="flex items-center justify-between">
+                            <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400">2. Arrière-plan</h3>
+                            <span id="bg-mode-label" class="text-xs text-slate-300">Transparent</span>
+                        </div>
+
+                        <div class="flex items-center gap-2.5">
+                            <!-- Transparent -->
+                            <button data-bg="transparent" class="bg-choice-btn w-9 h-9 rounded-xl checkerboard border-2 border-indigo-500 ring-2 ring-indigo-500/40 transition" title="Fond transparent (PNG)"></button>
+                            <!-- Blanc pur (idéal vieux traitements de texte) -->
+                            <button data-bg="#ffffff" class="bg-choice-btn w-9 h-9 rounded-xl bg-white border-2 border-slate-700 hover:border-slate-500 transition" title="Fond blanc pur (#FFFFFF)"></button>
+                            <!-- Noir -->
+                            <button data-bg="#0f172a" class="bg-choice-btn w-9 h-9 rounded-xl bg-slate-950 border-2 border-slate-700 hover:border-slate-500 transition" title="Fond sombre"></button>
+                            <!-- Gris clair studio -->
+                            <button data-bg="#f1f5f9" class="bg-choice-btn w-9 h-9 rounded-xl bg-slate-100 border-2 border-slate-700 hover:border-slate-500 transition" title="Gris studio clair"></button>
+                            <!-- Bleu identité / pro -->
+                            <button data-bg="#dbeafe" class="bg-choice-btn w-9 h-9 rounded-xl bg-blue-100 border-2 border-slate-700 hover:border-slate-500 transition" title="Bleu doux"></button>
+
+                            <!-- Couleur personnalisée -->
+                            <label class="relative w-9 h-9 rounded-xl border-2 border-slate-700 hover:border-slate-500 flex items-center justify-center cursor-pointer overflow-hidden bg-gradient-to-tr from-rose-500 via-amber-400 to-emerald-400" title="Choisir une couleur personnalisée">
+                                <input type="color" id="custom-bg-picker" value="#ffedd5" class="opacity-0 absolute inset-0 w-full h-full cursor-pointer" />
+                            </label>
+
+                            <!-- Bascule Damier Clair / Sombre (uniquement visuel en mode transparent) -->
+                            <button id="toggle-checker-btn" class="ml-auto px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-300 transition" title="Changer le contraste du damier d'aperçu">
+                                Damier
+                            </button>
+                        </div>
+                    </div>
+
+                    <hr class="border-slate-800" />
+
+                    <!-- BLOC 3 : RETOUCHE MANUELLE AU PINCEAU -->
+                    <div class="space-y-3.5">
+                        <div class="flex items-center justify-between">
+                            <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400">3. Retouche manuelle</h3>
+                            <div class="flex items-center gap-1">
+                                <button id="undo-btn" disabled title="Annuler (Ctrl+Z)" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:pointer-events-none text-slate-200 transition">
+                                    <i data-lucide="undo-2" class="w-3.5 h-3.5"></i>
+                                </button>
+                                <button id="redo-btn" disabled title="Rétablir (Ctrl+Y)" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:pointer-events-none text-slate-200 transition">
+                                    <i data-lucide="redo-2" class="w-3.5 h-3.5"></i>
+                                </button>
+                                <button id="reset-mask-btn" title="Revenir au détourage IA initial" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-300 transition ml-1">
+                                    Réinitialiser
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Choix de l'outil : Déplacer / Gommer / Restaurer -->
+                        <div class="grid grid-cols-3 gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800">
+                            <button data-tool="pan" class="tool-btn flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-xs font-medium bg-slate-800 text-white shadow transition">
+                                <i data-lucide="hand" class="w-3.5 h-3.5"></i>
+                                <span>Déplacer</span>
+                            </button>
+                            <button data-tool="erase" class="tool-btn flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-xs font-medium text-slate-400 hover:text-white transition">
+                                <i data-lucide="eraser" class="w-3.5 h-3.5 text-rose-400"></i>
+                                <span>Gommer</span>
+                            </button>
+                            <button data-tool="restore" class="tool-btn flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-xs font-medium text-slate-400 hover:text-white transition">
+                                <i data-lucide="paintbrush" class="w-3.5 h-3.5 text-emerald-400"></i>
+                                <span>Restaurer</span>
+                            </button>
+                        </div>
+
+                        <!-- Réglages du pinceau -->
+                        <div id="brush-settings-panel" class="space-y-3 pt-1 opacity-50 pointer-events-none transition-opacity">
+                            <div>
+                                <div class="flex justify-between text-xs mb-1">
+                                    <span class="text-slate-400">Taille du pinceau</span>
+                                    <span id="brush-size-label" class="text-slate-200 font-mono">40 px</span>
+                                </div>
+                                <input type="range" id="brush-size-slider" min="5" max="200" value="40" class="w-full accent-indigo-500 cursor-pointer" />
+                            </div>
+
+                            <div>
+                                <div class="flex justify-between text-xs mb-1">
+                                    <span class="text-slate-400">Douceur des bords</span>
+                                    <span id="brush-softness-label" class="text-slate-200 font-mono">50%</span>
+                                </div>
+                                <input type="range" id="brush-softness-slider" min="0" max="100" value="50" class="w-full accent-indigo-500 cursor-pointer" />
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Pied du panneau latéral : Relancer avec l'autre modèle -->
+                <div class="p-4 border-t border-slate-800/80 bg-slate-950/40 flex items-center justify-between text-xs text-slate-400">
+                    <span>Contour difficile ?</span>
+                    <button id="reprocess-hq-btn" class="text-indigo-400 hover:text-indigo-300 font-medium underline underline-offset-2 transition">
+                        Relancer en Haute Précision
+                    </button>
+                </div>
+            </aside>
+        </section>
+    </main>
+
+    <!-- ================= LOGIQUE JAVASCRIPT & IA LOCALE ================= -->
+    <script type="module">
+        // Initialisation des icônes Lucide
+        lucide.createIcons();
+
+        // Importation de Transformers.js v3 depuis CDN (compatible GitHub Pages sans backend)
+        import { AutoModel, AutoProcessor, RawImage, env } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3';
+
+        // Configuration indispensable pour GitHub Pages (où SharedArrayBuffer n'est pas activé par défaut)
+        env.allowLocalModels = false;
+        if (!self.crossOriginIsolated && env.backends?.onnx?.wasm) {
+            env.backends.onnx.wasm.numThreads = 1;
+        }
+
+        // ================= ÉTAT DE L'APPLICATION =================
+        const state = {
+            // Modèle IA en mémoire
+            model: null,
+            processor: null,
+            loadedPrecision: null,
+            isModelLoading: false,
+            isProcessing: false,
+
+            // Canaux d'image en pleine résolution
+            origWidth: 0,
+            origHeight: 0,
+            originalCanvas: document.createElement('canvas'), // Image originale intacte
+            maskCanvas: document.createElement('canvas'),     // Masque alpha (noir/transparent = effacé, opaque = conservé)
+            initialMaskData: null,                            // Sauvegarde du masque IA initial pour "Réinitialiser"
+            workCanvas: document.createElement('canvas'),     // Canevas de composition pleine résolution
+
+            // Historique Annuler / Rétablir sur le masque
+            history: [],
+            historyIndex: -1,
+            maxHistory: 15,
+
+            // Affichage, Zoom & Déplacement
+            scale: 1,
+            panX: 0,
+            panY: 0,
+            showOriginal: false,
+            bgColor: 'transparent', // 'transparent' ou code hexadécimal '#ffffff'
+            darkChecker: false,
+
+            // Outils d'interaction
+            activeTool: 'pan', // 'pan' | 'erase' | 'restore'
+            spacePressed: false,
+            isDraggingView: false,
+            isDrawingBrush: false,
+            dragStartX: 0,
+            dragStartY: 0,
+            lastBrushPos: null,
+            brushSize: 40,      // Taille en pixels écran/image ajustée
+            brushSoftness: 0.5  // 0 = bord net, 1 = très progressif
+        };
+
+        // ================= RÉFÉRENCES DOM =================
+        const dom = {
+            welcomeScreen: document.getElementById('welcome-screen'),
+            workspaceScreen: document.getElementById('workspace-screen'),
+            dropOverlay: document.getElementById('drop-overlay'),
+            fileInput: document.getElementById('file-input'),
+            precisionSelect: document.getElementById('precision-select'),
+            aiStatusDot: document.getElementById('ai-status-dot'),
+            aiStatusText: document.getElementById('ai-status-text'),
+            headerNewBtn: document.getElementById('header-new-btn'),
+
+            // Boutons d'accueil
+            pasteWelcomeBtn: document.getElementById('paste-welcome-btn'),
+            browseWelcomeBtn: document.getElementById('browse-welcome-btn'),
+            demoMugBtn: document.getElementById('demo-mug-btn'),
+            demoPortraitBtn: document.getElementById('demo-portrait-btn'),
+
+            // Zone de travail
+            viewport: document.getElementById('canvas-viewport'),
+            stage: document.getElementById('canvas-stage'),
+            displayCanvas: document.getElementById('display-canvas'),
+            dimensionsLabel: document.getElementById('image-dimensions-label'),
+            zoomLevelLabel: document.getElementById('zoom-level-label'),
+            zoomInBtn: document.getElementById('zoom-in-btn'),
+            zoomOutBtn: document.getElementById('zoom-out-btn'),
+            zoomFitBtn: document.getElementById('zoom-fit-btn'),
+            compareBtn: document.getElementById('compare-btn'),
+
+            // Surcouche de progression IA
+            processingOverlay: document.getElementById('processing-overlay'),
+            processingTitle: document.getElementById('processing-title'),
+            processingSubtitle: document.getElementById('processing-subtitle'),
+            modelProgressWrap: document.getElementById('model-progress-wrap'),
+            modelProgressFile: document.getElementById('model-progress-file'),
+            modelProgressPct: document.getElementById('model-progress-pct'),
+            modelProgressBar: document.getElementById('model-progress-bar'),
+
+            // Export & Presse-papiers
+            copyResultBtn: document.getElementById('copy-result-btn'),
+            copyResultLabel: document.getElementById('copy-result-label'),
+            downloadResultBtn: document.getElementById('download-result-btn'),
+            pasteAnotherBtn: document.getElementById('paste-another-btn'),
+
+            // Arrière-plan
+            bgChoiceBtns: document.querySelectorAll('.bg-choice-btn'),
+            customBgPicker: document.getElementById('custom-bg-picker'),
+            bgModeLabel: document.getElementById('bg-mode-label'),
+            toggleCheckerBtn: document.getElementById('toggle-checker-btn'),
+
+            // Outils de retouche
+            toolBtns: document.querySelectorAll('.tool-btn'),
+            brushSettingsPanel: document.getElementById('brush-settings-panel'),
+            brushSizeSlider: document.getElementById('brush-size-slider'),
+            brushSizeLabel: document.getElementById('brush-size-label'),
+            brushSoftnessSlider: document.getElementById('brush-softness-slider'),
+            brushSoftnessLabel: document.getElementById('brush-softness-label'),
+            brushCursor: document.getElementById('brush-cursor'),
+            undoBtn: document.getElementById('undo-btn'),
+            redoBtn: document.getElementById('redo-btn'),
+            resetMaskBtn: document.getElementById('reset-mask-btn'),
+            reprocessHqBtn: document.getElementById('reprocess-hq-btn'),
+
+            // Modale de secours & notifications
+            fallbackModal: document.getElementById('fallback-copy-modal'),
+            fallbackImg: document.getElementById('fallback-copy-img'),
+            closeFallbackModal: document.getElementById('close-fallback-modal'),
+            closeFallbackBtn: document.getElementById('close-fallback-btn'),
+            toastContainer: document.getElementById('toast-container')
+        };
+
+        // ================= SYSTÈME DE NOTIFICATIONS CONVIVIALES =================
+        function showToast(message, type = 'info', duration = 3600) {
+            const colors = {
+                success: 'bg-emerald-950/95 border-emerald-500/50 text-emerald-100',
+                info: 'bg-slate-900/95 border-slate-700 text-slate-100',
+                warning: 'bg-amber-950/95 border-amber-500/50 text-amber-100',
+                error: 'bg-rose-950/95 border-rose-500/50 text-rose-100'
+            };
+
+            const toast = document.createElement('div');
+            toast.className = `toast-enter px-4 py-2.5 rounded-xl border shadow-2xl text-xs sm:text-sm font-medium flex items-center gap-2.5 backdrop-blur-md ${colors[type] || colors.info}`;
+            toast.textContent = message;
+
+            dom.toastContainer.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transition = 'opacity 0.25s ease';
+                setTimeout(() => toast.remove(), 260);
+            }, duration);
+        }
+
+        function updateAiBadge(status, text) {
+            const dotColors = {
+                idle: 'bg-amber-400',
+                loading: 'bg-indigo-400 animate-ping',
+                ready: 'bg-emerald-400',
+                error: 'bg-rose-500'
+            };
+            dom.aiStatusDot.className = `w-2 h-2 rounded-full ${dotColors[status] || dotColors.idle}`;
+            dom.aiStatusText.textContent = text;
+        }
+
+        // ================= CHARGEMENT DU MOTEUR IA (RMBG-1.4) =================
+        async function ensureModelLoaded(desiredPrecision = dom.precisionSelect.value) {
+            if (state.model && state.processor && state.loadedPrecision === desiredPrecision) {
+                return;
+            }
+
+            state.isModelLoading = true;
+            updateAiBadge('loading', 'Chargement du modèle IA…');
+            dom.modelProgressWrap.classList.remove('hidden');
+            dom.processingTitle.textContent = 'Initialisation du moteur IA local…';
+            dom.processingSubtitle.textContent = desiredPrecision === 'q8'
+                ? 'Téléchargement unique du modèle rapide (~45 Mo)'
+                : 'Téléchargement unique du modèle Haute Précision (~175 Mo)';
+
+            // Détection de WebGPU pour accélérer si disponible (en mode fp32 notamment, wasm reste ultra fiable pour q8 partout)
+            let device = 'wasm';
+            if (desiredPrecision === 'fp32' && navigator.gpu) {
+                try {
+                    const adapter = await navigator.gpu.requestAdapter();
+                    if (adapter) device = 'webgpu';
+                } catch (_) {
+                    device = 'wasm';
+                }
+            }
+
+            const progressTracker = (info) => {
+                if (info.status === 'progress' && typeof info.progress === 'number') {
+                    const pct = Math.round(info.progress);
+                    dom.modelProgressPct.textContent = `${pct}%`;
+                    dom.modelProgressBar.style.width = `${pct}%`;
+                    if (info.file) {
+                        const shortName = info.file.split('/').pop();
+                        dom.modelProgressFile.textContent = `Fichier : ${shortName}`;
+                    }
+                }
+            };
+
+            try {
+                // Chargement explicite du processeur RMBG-1.4
+                if (!state.processor) {
+                    state.processor = await AutoProcessor.from_pretrained('briaai/RMBG-1.4', {
+                        config: {
+                            do_normalize: true,
+                            do_pad: false,
+                            do_rescale: true,
+                            do_resize: true,
+                            image_mean: [0.5, 0.5, 0.5],
+                            feature_extractor_type: 'ImageFeatureExtractor',
+                            image_std: [1, 1, 1],
+                            resample: 2,
+                            rescale_factor: 0.00392156862745098,
+                            size: { width: 1024, height: 1024 }
+                        }
+                    });
+                }
+
+                // Chargement du modèle avec repli automatique sur WASM si WebGPU échoue
+                try {
+                    state.model = await AutoModel.from_pretrained('briaai/RMBG-1.4', {
+                        config: { model_type: 'custom' },
+                        dtype: desiredPrecision,
+                        device: device,
+                        progress_callback: progressTracker
+                    });
+                } catch (gpuErr) {
+                    if (device === 'webgpu') {
+                        device = 'wasm';
+                        state.model = await AutoModel.from_pretrained('briaai/RMBG-1.4', {
+                            config: { model_type: 'custom' },
+                            dtype: desiredPrecision,
+                            device: 'wasm',
+                            progress_callback: progressTracker
+                        });
+                    } else {
+                        throw gpuErr;
+                    }
+                }
+
+                state.loadedPrecision = desiredPrecision;
+                const modeLabel = desiredPrecision === 'q8' ? 'IA prête (Rapide)' : `IA prête (HQ ${device.toUpperCase()})`;
+                updateAiBadge('ready', modeLabel);
+            } catch (err) {
+                console.error('Erreur de chargement du modèle IA :', err);
+                updateAiBadge('error', 'Erreur réseau IA');
+                throw err;
+            } finally {
+                state.isModelLoading = false;
+                dom.modelProgressWrap.classList.add('hidden');
+            }
+        }
+
+        // ================= TRAITEMENT D'UNE IMAGE EN PLEINE RÉSOLUTION =================
+        async function loadAndProcessImage(blobOrFile) {
+            if (state.isProcessing) {
+                showToast('Un détourage est déjà en cours, patientez quelques secondes…', 'warning');
+                return;
+            }
+
+            const objectUrl = URL.createObjectURL(blobOrFile);
+            const img = new Image();
+
+            try {
+                await new Promise((resolve, reject) => {
+                    img.onload = resolve;
+                    img.onerror = () => reject(new Error("Impossible de décoder cette image."));
+                    img.src = objectUrl;
+                });
+            } catch (err) {
+                URL.revokeObjectURL(objectUrl);
+                showToast("Ce fichier ne semble pas être une image valide.", 'error');
+                return;
+            }
+
+            // Bascule immédiate vers le studio d'édition
+            dom.welcomeScreen.classList.add('hidden');
+            dom.workspaceScreen.classList.remove('hidden');
+            dom.headerNewBtn.classList.remove('hidden');
+            dom.headerNewBtn.classList.add('flex');
+
+            // Enregistrement de l'image originale en pleine résolution
+            state.origWidth = img.naturalWidth;
+            state.origHeight = img.naturalHeight;
+            dom.dimensionsLabel.textContent = `${state.origWidth} × ${state.origHeight} px`;
+
+            state.originalCanvas.width = state.origWidth;
+            state.originalCanvas.height = state.origHeight;
+            const origCtx = state.originalCanvas.getContext('2d');
+            origCtx.clearRect(0, 0, state.origWidth, state.origHeight);
+            origCtx.drawImage(img, 0, 0);
+
+            // Préparation des canevas de masque et d'affichage
+            state.maskCanvas.width = state.origWidth;
+            state.maskCanvas.height = state.origHeight;
+            const maskCtx = state.maskCanvas.getContext('2d');
+            // En attendant la fin du calcul IA, on affiche l'image entière
+            maskCtx.fillStyle = '#ffffff';
+            maskCtx.fillRect(0, 0, state.origWidth, state.origHeight);
+
+            state.workCanvas.width = state.origWidth;
+            state.workCanvas.height = state.origHeight;
+            dom.displayCanvas.width = state.origWidth;
+            dom.displayCanvas.height = state.origHeight;
+
+            // Ajustement initial à la fenêtre et rendu provisoire
+            requestAnimationFrame(() => {
+                fitCanvasToViewport();
+                renderDisplayCanvas();
+            });
+
+            // Lancement du détourage IA
+            await runAiSegmentation(objectUrl);
+            URL.revokeObjectURL(objectUrl);
+        }
+
+        async function runAiSegmentation(imageSourceUrl = null) {
+            state.isProcessing = true;
+            dom.processingOverlay.classList.remove('hidden');
+            dom.copyResultBtn.disabled = true;
+            dom.downloadResultBtn.disabled = true;
+
+            try {
+                await ensureModelLoaded(dom.precisionSelect.value);
+
+                dom.processingTitle.textContent = 'Détourage du sujet en cours…';
+                dom.processingSubtitle.textContent = `Calcul du masque haute définition (${state.origWidth} × ${state.origHeight} px)`;
+
+                // Laisser le navigateur rafraîchir l'interface avant le calcul intensif
+                await new Promise(r => setTimeout(r, 40));
+
+                // Lecture de l'image source par RawImage
+                const rawImg = imageSourceUrl
+                    ? await RawImage.fromURL(imageSourceUrl)
+                    : await RawImage.fromURL(state.originalCanvas.toDataURL('image/png'));
+
+                // Pré-traitement 1024x1024 normalisé
+                const { pixel_values } = await state.processor(rawImg);
+
+                // Inférence du modèle
+                const { output } = await state.model({ input: pixel_values });
+
+                // Conversion du tenseur en masque 8 bits redimensionné à 100 % de la taille originale
+                const maskRaw = await RawImage.fromTensor(output[0].mul(255).to('uint8')).resize(
+                    state.origWidth,
+                    state.origHeight
+                );
+
+                // Écriture du masque alpha dans maskCanvas (canal Alpha = valeur prédite par l'IA)
+                const maskCtx = state.maskCanvas.getContext('2d');
+                const maskImgData = maskCtx.createImageData(state.origWidth, state.origHeight);
+                const srcData = maskRaw.data;
+                const dstData = maskImgData.data;
+                const totalPixels = state.origWidth * state.origHeight;
+
+                for (let i = 0; i < totalPixels; i++) {
+                    const idx = i * 4;
+                    dstData[idx] = 255;
+                    dstData[idx + 1] = 255;
+                    dstData[idx + 2] = 255;
+                    dstData[idx + 3] = srcData[i]; // Alpha précis (0 à 255) pour des bords doux anti-crénelés
+                }
+
+                maskCtx.putImageData(maskImgData, 0, 0);
+
+                // Sauvegarde de l'état initial et réinitialisation de l'historique Annuler/Rétablir
+                state.initialMaskData = maskCtx.getImageData(0, 0, state.origWidth, state.origHeight);
+                state.history = [];
+                state.historyIndex = -1;
+                pushMaskHistory();
+
+                renderDisplayCanvas();
+                showToast('Fond retiré ! Faites Ctrl+C ou cliquez sur « Copier l’image ».', 'success');
+            } catch (err) {
+                console.error('Erreur lors du détourage :', err);
+                showToast("Une erreur est survenue pendant le détourage IA. Vérifiez votre connexion internet pour le 1er chargement.", 'error', 5500);
+            } finally {
+                state.isProcessing = false;
+                dom.processingOverlay.classList.add('hidden');
+                dom.copyResultBtn.disabled = false;
+                dom.downloadResultBtn.disabled = false;
+            }
+        }
+
+        // ================= RENDU & COMPOSITION PLEINE RÉSOLUTION =================
+        function composeFinalCanvas(includeBackground = true) {
+            const w = state.origWidth;
+            const h = state.origHeight;
+            const ctx = state.workCanvas.getContext('2d');
+
+            ctx.clearRect(0, 0, w, h);
+
+            // 1. Dessiner l'image originale
+            ctx.globalCompositeOperation = 'source-over';
+            ctx.drawImage(state.originalCanvas, 0, 0);
+
+            // 2. Appliquer le masque de transparence
+            ctx.globalCompositeOperation = 'destination-in';
+            ctx.drawImage(state.maskCanvas, 0, 0);
+
+            // 3. Si une couleur de fond unie est sélectionnée, la glisser derrière le sujet
+            if (includeBackground && state.bgColor !== 'transparent') {
+                ctx.globalCompositeOperation = 'destination-over';
+                ctx.fillStyle = state.bgColor;
+                ctx.fillRect(0, 0, w, h);
+            }
+
+            ctx.globalCompositeOperation = 'source-over';
+            return state.workCanvas;
+        }
+
+        function renderDisplayCanvas() {
+            if (!state.origWidth || !state.origHeight) return;
+            const dCtx = dom.displayCanvas.getContext('2d');
+            dCtx.clearRect(0, 0, state.origWidth, state.origHeight);
+
+            if (state.showOriginal) {
+                dCtx.drawImage(state.originalCanvas, 0, 0);
+            } else {
+                const composed = composeFinalCanvas(true);
+                dCtx.drawImage(composed, 0, 0);
+            }
+        }
+
+        // ================= GESTION DU ZOOM & DÉPLACEMENT =================
+        function updateStageTransform() {
+            dom.stage.style.transform = `translate(${state.panX}px, ${state.panY}px) scale(${state.scale})`;
+            dom.zoomLevelLabel.textContent = `${Math.round(state.scale * 100)}%`;
+            updateBrushCursorSize();
+        }
+
+        function fitCanvasToViewport() {
+            if (!state.origWidth || !state.origHeight) return;
+            const rect = dom.viewport.getBoundingClientRect();
+            const padding = 64;
+            const availW = Math.max(120, rect.width - padding);
+            const availH = Math.max(120, rect.height - padding);
+
+            state.scale = Math.min(availW / state.origWidth, availH / state.origHeight, 1);
+            state.panX = 0;
+            state.panY = 0;
+            updateStageTransform();
+        }
+
+        function zoomByFactor(factor, clientX = null, clientY = null) {
+            const oldScale = state.scale;
+            const newScale = Math.min(Math.max(oldScale * factor, 0.08), 8);
+
+            if (clientX !== null && clientY !== null) {
+                const rect = dom.viewport.getBoundingClientRect();
+                const cx = clientX - (rect.left + rect.width / 2);
+                const cy = clientY - (rect.top + rect.height / 2);
+                const ratio = newScale / oldScale;
+                state.panX = cx - (cx - state.panX) * ratio;
+                state.panY = cy - (cy - state.panY) * ratio;
+            }
+
+            state.scale = newScale;
+            updateStageTransform();
+        }
+
+        window.addEventListener('resize', () => {
+            if (!dom.workspaceScreen.classList.contains('hidden')) {
+                fitCanvasToViewport();
+            }
+        });
+
+        dom.zoomInBtn.addEventListener('click', () => zoomByFactor(1.25));
+        dom.zoomOutBtn.addEventListener('click', () => zoomByFactor(0.8));
+        dom.zoomFitBtn.addEventListener('click', fitCanvasToViewport);
+
+        dom.viewport.addEventListener('wheel', (e) => {
+            if (!state.origWidth) return;
+            e.preventDefault();
+            const factor = e.deltaY < 0 ? 1.12 : 0.89;
+            zoomByFactor(factor, e.clientX, e.clientY);
+        }, { passive: false });
+
+        // Bouton Avant / Après (maintenir pour voir l'original)
+        const showOrigOn = () => { state.showOriginal = true; renderDisplayCanvas(); };
+        const showOrigOff = () => { if (state.showOriginal) { state.showOriginal = false; renderDisplayCanvas(); } };
+        dom.compareBtn.addEventListener('mousedown', showOrigOn);
+        window.addEventListener('mouseup', showOrigOff);
+        dom.compareBtn.addEventListener('mouseleave', showOrigOff);
+
+        // ================= STUDIO DE RETOUCHE AU PINCEAU & HISTORIQUE =================
+        function pushMaskHistory() {
+            const maskCtx = state.maskCanvas.getContext('2d');
+            const snap = maskCtx.getImageData(0, 0, state.origWidth, state.origHeight);
+
+            // Supprimer les états futurs si on avait annulé
+            if (state.historyIndex < state.history.length - 1) {
+                state.history = state.history.slice(0, state.historyIndex + 1);
+            }
+            state.history.push(snap);
+            if (state.history.length > state.maxHistory) {
+                state.history.shift();
+            } else {
+                state.historyIndex++;
+            }
+            updateHistoryButtons();
+        }
+
+        function updateHistoryButtons() {
+            dom.undoBtn.disabled = state.historyIndex <= 0;
+            dom.redoBtn.disabled = state.historyIndex >= state.history.length - 1;
+        }
+
+        function undoMask() {
+            if (state.historyIndex <= 0) return;
+            state.historyIndex--;
+            const maskCtx = state.maskCanvas.getContext('2d');
+            maskCtx.putImageData(state.history[state.historyIndex], 0, 0);
+            updateHistoryButtons();
+            renderDisplayCanvas();
+        }
+
+        function redoMask() {
+            if (state.historyIndex >= state.history.length - 1) return;
+            state.historyIndex++;
+            const maskCtx = state.maskCanvas.getContext('2d');
+            maskCtx.putImageData(state.history[state.historyIndex], 0, 0);
+            updateHistoryButtons();
+            renderDisplayCanvas();
+        }
+
+        dom.undoBtn.addEventListener('click', undoMask);
+        dom.redoBtn.addEventListener('click', redoMask);
+
+        dom.resetMaskBtn.addEventListener('click', () => {
+            if (!state.initialMaskData) return;
+            const maskCtx = state.maskCanvas.getContext('2d');
+            maskCtx.putImageData(state.initialMaskData, 0, 0);
+            pushMaskHistory();
+            renderDisplayCanvas();
+            showToast('Détourage IA initial restauré.', 'info');
+        });
+
+        // Sélection d'outil (Déplacer / Gommer / Restaurer)
+        function setActiveTool(toolName) {
+            state.activeTool = toolName;
+            dom.toolBtns.forEach(btn => {
+                const active = btn.dataset.tool === toolName;
+                btn.className = active
+                    ? 'tool-btn flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-xs font-medium bg-slate-800 text-white shadow transition'
+                    : 'tool-btn flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-xs font-medium text-slate-400 hover:text-white transition';
+            });
+
+            const isBrush = toolName === 'erase' || toolName === 'restore';
+            dom.brushSettingsPanel.classList.toggle('opacity-50', !isBrush);
+            dom.brushSettingsPanel.classList.toggle('pointer-events-none', !isBrush);
+            dom.viewport.style.cursor = isBrush ? 'none' : 'grab';
+            if (!isBrush) {
+                dom.brushCursor.style.display = 'none';
+            }
+        }
+
+        dom.toolBtns.forEach(btn => {
+            btn.addEventListener('click', () => setActiveTool(btn.dataset.tool));
+        });
+
+        dom.brushSizeSlider.addEventListener('input', (e) => {
+            state.brushSize = Number(e.target.value);
+            dom.brushSizeLabel.textContent = `${state.brushSize} px`;
+            updateBrushCursorSize();
+        });
+
+        dom.brushSoftnessSlider.addEventListener('input', (e) => {
+            const val = Number(e.target.value);
+            state.brushSoftness = val / 100;
+            dom.brushSoftnessLabel.textContent = `${val}%`;
+        });
+
+        function updateBrushCursorSize() {
+            // La taille du pinceau est exprimée en pixels d'écran pour rester intuitive quel que soit le zoom
+            dom.brushCursor.style.width = `${state.brushSize}px`;
+            dom.brushCursor.style.height = `${state.brushSize}px`;
+        }
+        updateBrushCursorSize();
+
+        function screenToCanvasCoords(clientX, clientY) {
+            const rect = dom.displayCanvas.getBoundingClientRect();
+            const x = ((clientX - rect.left) / rect.width) * state.origWidth;
+            const y = ((clientY - rect.top) / rect.height) * state.origHeight;
+            return { x, y };
+        }
+
+        function stampBrushAt(x, y) {
+            const maskCtx = state.maskCanvas.getContext('2d');
+            // Rayon dans l'espace pleine résolution de l'image
+            const radiusImg = Math.max(1, (state.brushSize / 2) / state.scale);
+            const innerRadius = radiusImg * (1 - state.brushSoftness * 0.92);
+
+            maskCtx.save();
+            maskCtx.globalCompositeOperation = state.activeTool === 'erase' ? 'destination-out' : 'source-over';
+
+            const grad = maskCtx.createRadialGradient(x, y, innerRadius, x, y, radiusImg);
+            grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
+            grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+
+            maskCtx.fillStyle = grad;
+            maskCtx.beginPath();
+            maskCtx.arc(x, y, radiusImg, 0, Math.PI * 2);
+            maskCtx.fill();
+            maskCtx.restore();
+        }
+
+        function drawBrushStroke(fromPos, toPos) {
+            const dx = toPos.x - fromPos.x;
+            const dy = toPos.y - fromPos.y;
+            const dist = Math.hypot(dx, dy);
+            const step = Math.max(1, ((state.brushSize / 2) / state.scale) * 0.25);
+            const steps = Math.ceil(dist / step);
+
+            for (let i = 0; i <= steps; i++) {
+                const t = steps === 0 ? 0 : i / steps;
+                stampBrushAt(fromPos.x + dx * t, fromPos.y + dy * t);
+            }
+            renderDisplayCanvas();
+        }
+
+        // Événements souris sur le Viewport (Déplacement & Pinceau)
+        dom.viewport.addEventListener('mouseenter', () => {
+            if ((state.activeTool === 'erase' || state.activeTool === 'restore') && !state.spacePressed) {
+                dom.brushCursor.style.display = 'block';
+            }
+        });
+
+        dom.viewport.addEventListener('mouseleave', () => {
+            dom.brushCursor.style.display = 'none';
+        });
+
+        dom.viewport.addEventListener('mousedown', (e) => {
+            if (!state.origWidth || state.isProcessing) return;
+
+            // Clic molette ou Barre Espace ou outil "Déplacer" => Panoramique
+            if (e.button === 1 || state.spacePressed || state.activeTool === 'pan') {
+                state.isDraggingView = true;
+                state.dragStartX = e.clientX - state.panX;
+                state.dragStartY = e.clientY - state.panY;
+                dom.viewport.style.cursor = 'grabbing';
+                return;
+            }
+
+            if (e.button === 0 && (state.activeTool === 'erase' || state.activeTool === 'restore')) {
+                state.isDrawingBrush = true;
+                const pos = screenToCanvasCoords(e.clientX, e.clientY);
+                state.lastBrushPos = pos;
+                stampBrushAt(pos.x, pos.y);
+                renderDisplayCanvas();
+            }
+        });
+
+        window.addEventListener('mousemove', (e) => {
+            // Mise à jour de la position du cercle du pinceau
+            if ((state.activeTool === 'erase' || state.activeTool === 'restore') && !state.spacePressed) {
+                dom.brushCursor.style.left = `${e.clientX}px`;
+                dom.brushCursor.style.top = `${e.clientY}px`;
+            }
+
+            if (state.isDraggingView) {
+                state.panX = e.clientX - state.dragStartX;
+                state.panY = e.clientY - state.dragStartY;
+                updateStageTransform();
+                return;
+            }
+
+            if (state.isDrawingBrush && state.lastBrushPos) {
+                const currentPos = screenToCanvasCoords(e.clientX, e.clientY);
+                drawBrushStroke(state.lastBrushPos, currentPos);
+                state.lastBrushPos = currentPos;
+            }
+        });
+
+        window.addEventListener('mouseup', () => {
+            if (state.isDraggingView) {
+                state.isDraggingView = false;
+                const isBrush = (state.activeTool === 'erase' || state.activeTool === 'restore') && !state.spacePressed;
+                dom.viewport.style.cursor = isBrush ? 'none' : 'grab';
+            }
+            if (state.isDrawingBrush) {
+                state.isDrawingBrush = false;
+                state.lastBrushPos = null;
+                pushMaskHistory();
+            }
+        });
+
+        // ================= OPTIONS D'ARRIÈRE-PLAN =================
+        function setBackgroundChoice(bgValue, labelText) {
+            state.bgColor = bgValue;
+            dom.bgModeLabel.textContent = labelText;
+
+            dom.bgChoiceBtns.forEach(btn => {
+                const selected = btn.dataset.bg === bgValue;
+                btn.classList.toggle('border-indigo-500', selected);
+                btn.classList.toggle('ring-2', selected);
+                btn.classList.toggle('ring-indigo-500/40', selected);
+                btn.classList.toggle('border-slate-700', !selected);
+            });
+
+            renderDisplayCanvas();
+        }
+
+        const bgNames = {
+            'transparent': 'Transparent (PNG)',
+            '#ffffff': 'Blanc pur (#FFFFFF)',
+            '#0f172a': 'Sombre',
+            '#f1f5f9': 'Gris studio',
+            '#dbeafe': 'Bleu doux'
+        };
+
+        dom.bgChoiceBtns.forEach(btn => {
+            btn.addEventListener('click', () => {
+                const val = btn.dataset.bg;
+                setBackgroundChoice(val, bgNames[val] || val);
+            });
+        });
+
+        dom.customBgPicker.addEventListener('input', (e) => {
+            const hex = e.target.value;
+            setBackgroundChoice(hex, `Couleur (${hex.toUpperCase()})`);
+        });
+
+        dom.toggleCheckerBtn.addEventListener('click', () => {
+            state.darkChecker = !state.darkChecker;
+            dom.stage.classList.toggle('checkerboard', !state.darkChecker);
+            dom.stage.classList.toggle('checkerboard-dark', state.darkChecker);
+        });
+
+        // ================= FLUX COPIER-COLLER (ENTRÉE & SORTIE) =================
+
+        // 1. Génération d'un Blob PNG pleine résolution sous forme de Promise (requis par Safari/Chrome pour ClipboardItem)
+        function generateFinalPngBlobPromise() {
+            return new Promise((resolve, reject) => {
+                try {
+                    const finalCanvas = composeFinalCanvas(true);
+                    finalCanvas.toBlob((blob) => {
+                        if (blob) resolve(blob);
+                        else reject(new Error('Échec de création du PNG'));
+                    }, 'image/png');
+                } catch (err) {
+                    reject(err);
+                }
+            });
+        }
+
+        // 2. SORTIE : Copier l'image détourée dans le presse-papiers (pour Word, Google Docs, LibreOffice…)
+        async function copyCutoutToClipboard() {
+            if (!state.origWidth || state.isProcessing) return;
+
+            try {
+                if (!navigator.clipboard || typeof ClipboardItem === 'undefined') {
+                    throw new Error('API ClipboardItem non disponible');
+                }
+
+                // Passage direct de la Promise au ClipboardItem pour conserver le geste utilisateur sur tous les navigateurs
+                const pngPromise = generateFinalPngBlobPromise();
+                const item = new ClipboardItem({ 'image/png': pngPromise });
+                await navigator.clipboard.write([item]);
+
+                // Retour visuel immédiat sur le bouton + notification
+                const previousText = dom.copyResultLabel.textContent;
+                dom.copyResultLabel.textContent = 'Image copiée !';
+                dom.copyResultBtn.classList.remove('bg-indigo-600', 'hover:bg-indigo-500');
+                dom.copyResultBtn.classList.add('bg-emerald-600', 'hover:bg-emerald-500');
+
+                showToast('Image copiée ! Faites Ctrl+V dans Word, Google Docs ou LibreOffice.', 'success', 4200);
+
+                setTimeout(() => {
+                    dom.copyResultLabel.textContent = previousText;
+                    dom.copyResultBtn.classList.add('bg-indigo-600', 'hover:bg-indigo-500');
+                    dom.copyResultBtn.classList.remove('bg-emerald-600', 'hover:bg-emerald-500');
+                }, 2200);
+
+            } catch (err) {
+                console.warn('Copie directe bloquée par la politique du cadre, ouverture de la solution clic-droit :', err);
+                // Solution de secours infaillible (notamment dans un aperçu iframe restreint)
+                const finalCanvas = composeFinalCanvas(true);
+                dom.fallbackImg.src = finalCanvas.toDataURL('image/png');
+                dom.fallbackModal.classList.remove('hidden');
+            }
+        }
+
+        // 3. SORTIE OPTIONNELLE : Télécharger le fichier PNG
+        async function downloadCutoutPng() {
+            if (!state.origWidth || state.isProcessing) return;
+            try {
+                const blob = await generateFinalPngBlobPromise();
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                const timestamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+                a.href = url;
+                a.download = `detourage-${timestamp}.png`;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 2000);
+                showToast('Fichier PNG téléchargé en pleine résolution.', 'success');
+            } catch (err) {
+                showToast('Impossible de générer le téléchargement PNG.', 'error');
+            }
+        }
+
+        dom.copyResultBtn.addEventListener('click', copyCutoutToClipboard);
+        dom.downloadResultBtn.addEventListener('click', downloadCutoutPng);
+
+        dom.closeFallbackModal.addEventListener('click', () => dom.fallbackModal.classList.add('hidden'));
+        dom.closeFallbackBtn.addEventListener('click', () => dom.fallbackModal.classList.add('hidden'));
+
+        // 4. ENTRÉE : Coller via l'événement clavier global Ctrl+V / Cmd+V (fonctionne partout et à tout moment)
+        window.addEventListener('paste', async (e) => {
+            const items = e.clipboardData?.items;
+            if (!items) return;
+
+            for (const item of items) {
+                if (item.type.startsWith('image/')) {
+                    e.preventDefault();
+                    const blob = item.getAsFile();
+                    if (blob) {
+                        showToast('Image collée depuis le presse-papiers !', 'info', 2200);
+                        await loadAndProcessImage(blob);
+                        return;
+                    }
+                }
+            }
+            showToast("Aucune image trouvée dans votre presse-papiers. Copiez d'abord une photo puis refaites Ctrl+V.", 'warning', 4000);
+        });
+
+        // 5. ENTRÉE : Bouton explicite « Coller une image » via navigator.clipboard.read()
+        async function readImageFromClipboardButton() {
+            if (!navigator.clipboard || !navigator.clipboard.read) {
+                showToast('Appuyez directement sur Ctrl+V (ou Cmd+V sur Mac) au clavier pour coller votre image.', 'info', 4500);
+                return;
+            }
+            try {
+                const clipboardItems = await navigator.clipboard.read();
+                for (const item of clipboardItems) {
+                    const imgType = item.types.find(t => t.startsWith('image/'));
+                    if (imgType) {
+                        const blob = await item.getType(imgType);
+                        await loadAndProcessImage(blob);
+                        return;
+                    }
+                }
+                showToast("Votre presse-papiers ne contient pas d'image actuellement.", 'warning');
+            } catch (err) {
+                // Si le navigateur demande plutôt le raccourci clavier
+                showToast('Appuyez simplement sur Ctrl+V (ou Cmd+V) au clavier pour coller votre image !', 'info', 4500);
+            }
+        }
+
+        dom.pasteWelcomeBtn.addEventListener('click', readImageFromClipboardButton);
+        dom.pasteAnotherBtn.addEventListener('click', readImageFromClipboardButton);
+
+        // 6. ENTRÉE : Sélecteur de fichier classique & Glisser-Déposer sur toute la fenêtre
+        dom.browseWelcomeBtn.addEventListener('click', () => dom.fileInput.click());
+        dom.headerNewBtn.addEventListener('click', () => dom.fileInput.click());
+
+        dom.fileInput.addEventListener('change', (e) => {
+            const file = e.target.files?.[0];
+            if (file) {
+                loadAndProcessImage(file);
+                dom.fileInput.value = '';
+            }
+        });
+
+        let dragCounter = 0;
+        window.addEventListener('dragenter', (e) => {
+            e.preventDefault();
+            dragCounter++;
+            dom.dropOverlay.classList.remove('hidden');
+        });
+
+        window.addEventListener('dragover', (e) => {
+            e.preventDefault();
+        });
+
+        window.addEventListener('dragleave', (e) => {
+            e.preventDefault();
+            dragCounter--;
+            if (dragCounter <= 0) {
+                dragCounter = 0;
+                dom.dropOverlay.classList.add('hidden');
+            }
+        });
+
+        window.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dragCounter = 0;
+            dom.dropOverlay.classList.add('hidden');
+
+            const file = e.dataTransfer?.files?.[0];
+            if (file && file.type.startsWith('image/')) {
+                loadAndProcessImage(file);
+            } else if (file) {
+                showToast('Veuillez déposer un fichier image (PNG, JPG, WebP).', 'warning');
+            }
+        });
+
+        // ================= RACCOURCIS CLAVIER GLOBAUX =================
+        window.addEventListener('keydown', (e) => {
+            // Barre espace pour déplacer momentanément la vue quand un pinceau est actif
+            if (e.code === 'Space' && !state.spacePressed && document.activeElement?.tagName !== 'INPUT') {
+                if (!dom.workspaceScreen.classList.contains('hidden')) {
+                    e.preventDefault();
+                    state.spacePressed = true;
+                    dom.brushCursor.style.display = 'none';
+                    dom.viewport.style.cursor = 'grab';
+                }
+            }
+
+            const ctrlOrCmd = e.ctrlKey || e.metaKey;
+            if (!ctrlOrCmd) return;
+
+            // Ctrl+C : Copier l'image détourée lorsqu'une image est prête et qu'aucun texte n'est sélectionné
+            if (e.key.toLowerCase() === 'c' && !dom.workspaceScreen.classList.contains('hidden')) {
+                const selection = window.getSelection()?.toString();
+                if (!selection && state.origWidth && !state.isProcessing) {
+                    e.preventDefault();
+                    copyCutoutToClipboard();
+                }
+            }
+
+            // Ctrl+Z : Annuler un coup de pinceau
+            if (e.key.toLowerCase() === 'z' && !e.shiftKey && !dom.workspaceScreen.classList.contains('hidden')) {
+                e.preventDefault();
+                undoMask();
+            }
+
+            // Ctrl+Y ou Ctrl+Shift+Z : Rétablir un coup de pinceau
+            if ((e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey)) && !dom.workspaceScreen.classList.contains('hidden')) {
+                e.preventDefault();
+                redoMask();
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            if (e.code === 'Space') {
+                state.spacePressed = false;
+                const isBrush = state.activeTool === 'erase' || state.activeTool === 'restore';
+                dom.viewport.style.cursor = isBrush ? 'none' : 'grab';
+                if (isBrush) dom.brushCursor.style.display = 'block';
+            }
+        });
+
+        // Changement de précision ou bouton "Relancer en Haute Précision"
+        dom.reprocessHqBtn.addEventListener('click', async () => {
+            if (!state.origWidth || state.isProcessing) return;
+            dom.precisionSelect.value = 'fp32';
+            await runAiSegmentation();
+        });
+
+        dom.precisionSelect.addEventListener('change', async () => {
+            if (state.origWidth && !state.isProcessing) {
+                await runAiSegmentation();
+            }
+        });
+
+        // ================= IMAGES DE DÉMONSTRATION GÉNÉRÉES LOCALEMENT =================
+        function createDemoImageBlob(type) {
+            const c = document.createElement('canvas');
+            c.width = 960;
+            c.height = 720;
+            const ctx = c.getContext('2d');
+
+            if (type === 'mug') {
+                // Décor d'arrière-plan flou (mur + table en bois)
+                const wallGrad = ctx.createLinearGradient(0, 0, 0, 520);
+                wallGrad.addColorStop(0, '#cbd5e1');
+                wallGrad.addColorStop(1, '#94a3b8');
+                ctx.fillStyle = wallGrad;
+                ctx.fillRect(0, 0, 960, 520);
+
+                // Bokeh décoratif au fond
+                ctx.fillStyle = 'rgba(255,255,255,0.35)';
+                ctx.beginPath(); ctx.arc(190, 160, 70, 0, Math.PI * 2); ctx.fill();
+                ctx.beginPath(); ctx.arc(760, 210, 95, 0, Math.PI * 2); ctx.fill();
+
+                // Table
+                const tableGrad = ctx.createLinearGradient(0, 500, 0, 720);
+                tableGrad.addColorStop(0, '#b45309');
+                tableGrad.addColorStop(1, '#78350f');
+                ctx.fillStyle = tableGrad;
+                ctx.fillRect(0, 500, 960, 220);
+
+                // Sujet net au premier plan : tasse en céramique rouge vif avec anse
+                ctx.save();
+                // Anse
+                ctx.lineWidth = 34;
+                ctx.strokeStyle = '#dc2626';
+                ctx.beginPath();
+                ctx.arc(605, 415, 82, -Math.PI * 0.45, Math.PI * 0.45);
+                ctx.stroke();
+
+                // Corps de la tasse
+                const mugGrad = ctx.createLinearGradient(320, 260, 610, 570);
+                mugGrad.addColorStop(0, '#ef4444');
+                mugGrad.addColorStop(0.6, '#dc2626');
+                mugGrad.addColorStop(1, '#991b1b');
+                ctx.fillStyle = mugGrad;
+                ctx.beginPath();
+                ctx.roundRect(330, 270, 275, 290, [14, 14, 52, 52]);
+                ctx.fill();
+
+                // Ouverture supérieure & café
+                ctx.fillStyle = '#fee2e2';
+                ctx.beginPath();
+                ctx.ellipse(467, 272, 137, 28, 0, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.fillStyle = '#451a03';
+                ctx.beginPath();
+                ctx.ellipse(467, 275, 122, 20, 0, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Reflet brillant
+                ctx.fillStyle = 'rgba(255,255,255,0.28)';
+                ctx.beginPath();
+                ctx.roundRect(362, 310, 32, 205, 16);
+                ctx.fill();
+                ctx.restore();
+            } else {
+                // Fond extérieur coloré (ciel + parc)
+                const sky = ctx.createLinearGradient(0, 0, 960, 720);
+                sky.addColorStop(0, '#38bdf8');
+                sky.addColorStop(0.65, '#bae6fd');
+                sky.addColorStop(1, '#86efac');
+                ctx.fillStyle = sky;
+                ctx.fillRect(0, 0, 960, 720);
+
+                // Collines d'arrière-plan
+                ctx.fillStyle = '#4ade80';
+                ctx.beginPath();
+                ctx.arc(220, 740, 340, Math.PI, 0);
+                ctx.arc(760, 760, 390, Math.PI, 0);
+                ctx.fill();
+
+                // Sujet net au centre : personnage stylisé / buste studio contrasté
+                // Épaules / Veste bleu marine
+                const coatGrad = ctx.createLinearGradient(280, 430, 680, 720);
+                coatGrad.addColorStop(0, '#1e3a8a');
+                coatGrad.addColorStop(1, '#0f172a');
+                ctx.fillStyle = coatGrad;
+                ctx.beginPath();
+                ctx.moveTo(250, 720);
+                ctx.quadraticCurveTo(280, 470, 480, 470);
+                ctx.quadraticCurveTo(680, 470, 710, 720);
+                ctx.closePath();
+                ctx.fill();
+
+                // Col chemise
+                ctx.fillStyle = '#f8fafc';
+                ctx.beginPath();
+                ctx.moveTo(420, 475);
+                ctx.lineTo(480, 575);
+                ctx.lineTo(540, 475);
+                ctx.closePath();
+                ctx.fill();
+
+                // Cou
+                ctx.fillStyle = '#eab38f';
+                ctx.fillRect(442, 400, 76, 92);
+
+                // Visage
+                ctx.fillStyle = '#f3c6a5';
+                ctx.beginPath();
+                ctx.ellipse(480, 305, 102, 126, 0, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Cheveux bien dessinés
+                ctx.fillStyle = '#27272a';
+                ctx.beginPath();
+                ctx.arc(480, 270, 108, Math.PI * 0.92, Math.PI * 2.08);
+                ctx.quadraticCurveTo(560, 200, 480, 215);
+                ctx.quadraticCurveTo(395, 205, 375, 275);
+                ctx.fill();
+
+                // Lunettes
+                ctx.strokeStyle = '#18181b';
+                ctx.lineWidth = 7;
+                ctx.strokeRect(410, 280, 56, 40);
+                ctx.strokeRect(494, 280, 56, 40);
+                ctx.beginPath(); ctx.moveTo(466, 298); ctx.lineTo(494, 298); ctx.stroke();
+            }
+
+            return new Promise(resolve => c.toBlob(resolve, 'image/jpeg', 0.95));
+        }
+
+        dom.demoMugBtn.addEventListener('click', async () => {
+            const blob = await createDemoImageBlob('mug');
+            loadAndProcessImage(blob);
+        });
+
+        dom.demoPortraitBtn.addEventListener('click', async () => {
+            const blob = await createDemoImageBlob('portrait');
+            loadAndProcessImage(blob);
+        });
+    </script>
+</body>
+</html>
